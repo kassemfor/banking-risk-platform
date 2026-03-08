@@ -6,6 +6,8 @@ This document describes the high-level architecture of the **AI-Driven Banking R
 
 ![Architecture Diagram](diagrams/architecture.png)
 
+For editable visual diagrams (system architecture, underwriting flow, monitoring flow, and UI layout), see [Design & Workflow Diagrams](design-and-workflows.md).
+
 ## Platform Layers
 
 1. **Data Layer**: connects to core banking systems, loan origination systems, bureau feeds, and macro overlays. The current repository uses seeded data to represent those feeds.

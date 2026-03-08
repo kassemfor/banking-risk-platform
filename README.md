@@ -25,6 +25,7 @@ banking-risk-platform/
 ## Documentation
 
 - [Architecture Overview](docs/architecture.md)
+- [Design & Workflow Diagrams](docs/design-and-workflows.md)
 - [User Manual](docs/user-manual.md)
 - [API Reference](docs/api-reference.md)
 - [Operations Runbook](docs/operations-runbook.md)
