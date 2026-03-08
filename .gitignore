@@ -1,0 +1,17 @@
+# Node dependencies
+node_modules/
+
+# Playwright and local tooling artifacts
+.playwright-cli/
+.codex/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+
+# Logs and temp files
+*.log
+.env
+
+# macOS
+.DS_Store
