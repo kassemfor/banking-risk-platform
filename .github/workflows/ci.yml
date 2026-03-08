@@ -1,0 +1,185 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate (Syntax + Docs)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: backend/services/*/package-lock.json
+
+      - name: Install service dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          for svc in backend/services/*; do
+            echo "Installing $(basename "$svc")"
+            npm ci --prefix "$svc"
+          done
+
+      - name: JavaScript syntax check
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check backend/shared/platform-data.js
+          node --check backend/shared/risk-domain.js
+          node --check backend/shared/security.js
+          node --check ml-models/scorecard-model.js
+          for f in backend/services/*/app.js; do
+            node --check "$f"
+          done
+
+      - name: Dashboard script syntax check
+        shell: bash
+        run: |
+          set -euo pipefail
+          awk '/<script>/{flag=1;next}/<\/script>/{flag=0}flag' frontend/risk-dashboard/index.html > /tmp/risk-dashboard.js
+          awk '/<script>/{flag=1;next}/<\/script>/{flag=0}flag' frontend/monitoring-dashboard/index.html > /tmp/monitoring-dashboard.js
+          node --check /tmp/risk-dashboard.js
+          node --check /tmp/monitoring-dashboard.js
+
+      - name: Docs link validation
+        shell: bash
+        run: |
+          set -euo pipefail
+          required_docs=(
+            "docs/architecture.md"
+            "docs/user-manual.md"
+            "docs/api-reference.md"
+            "docs/operations-runbook.md"
+          )
+
+          for doc in "${required_docs[@]}"; do
+            if [[ ! -f "$doc" ]]; then
+              echo "Missing required doc: $doc"
+              exit 1
+            fi
+          done
+
+          grep -q "\[Architecture Overview\](docs/architecture.md)" README.md
+          grep -q "\[User Manual\](docs/user-manual.md)" README.md
+          grep -q "\[API Reference\](docs/api-reference.md)" README.md
+          grep -q "\[Operations Runbook\](docs/operations-runbook.md)" README.md
+
+  smoke:
+    name: Smoke Test (Live Endpoints + Dashboards)
+    runs-on: ubuntu-latest
+    needs: validate
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: backend/services/*/package-lock.json
+
+      - name: Install service dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          for svc in backend/services/*; do
+            npm ci --prefix "$svc"
+          done
+
+      - name: Start stack and run smoke tests
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          PIDS=()
+
+          cleanup() {
+            for pid in "${PIDS[@]}"; do
+              kill "$pid" >/dev/null 2>&1 || true
+            done
+          }
+
+          trap cleanup EXIT
+
+          start_service() {
+            local svc="$1"
+            local name
+            name="$(basename "$svc")"
+            (cd "$svc" && npm start >"/tmp/${name}.log" 2>&1) &
+            PIDS+=("$!")
+          }
+
+          for svc in backend/services/*; do
+            start_service "$svc"
+          done
+
+          python3 -m http.server 3000 --directory frontend >/tmp/frontend.log 2>&1 &
+          PIDS+=("$!")
+
+          wait_for() {
+            local url="$1"
+            local retries=45
+            local sleep_s=1
+            for _ in $(seq 1 "$retries"); do
+              if curl -fsS "$url" >/dev/null; then
+                return 0
+              fi
+              sleep "$sleep_s"
+            done
+            echo "Timed out waiting for $url"
+            return 1
+          }
+
+          wait_for "http://127.0.0.1:4001/health"
+          wait_for "http://127.0.0.1:4002/health"
+          wait_for "http://127.0.0.1:4003/health"
+          wait_for "http://127.0.0.1:4004/health"
+          wait_for "http://127.0.0.1:4005/health"
+          wait_for "http://127.0.0.1:4006/health"
+          wait_for "http://127.0.0.1:4007/health"
+          wait_for "http://127.0.0.1:4008/health"
+          wait_for "http://127.0.0.1:4009/health"
+          wait_for "http://127.0.0.1:3000/risk-dashboard/index.html"
+          wait_for "http://127.0.0.1:3000/monitoring-dashboard/index.html"
+
+          curl -fsS -H "X-API-Key: demo-risk-key" -H "X-Risk-Role: underwriter" \
+            http://127.0.0.1:4006/api/v1/decisions/pipeline | grep -q "\"queue\""
+
+          curl -fsS -H "X-API-Key: demo-risk-key" -H "X-Risk-Role: risk_manager" \
+            http://127.0.0.1:4009/api/v1/portfolio/overview | grep -q "\"overview\""
+
+          curl -fsS -H "X-API-Key: demo-risk-key" -H "X-Risk-Role: model_risk" \
+            http://127.0.0.1:4007/api/v1/monitoring/summary | grep -q "\"summary\""
+
+          curl -fsS -H "X-API-Key: demo-risk-key" -H "X-Risk-Role: model_risk" \
+            http://127.0.0.1:4005/api/v1/models/versions | grep -q "\"versions\""
+
+          curl -fsS -H "X-API-Key: demo-risk-key" -H "X-Risk-Role: underwriter" \
+            -H "Content-Type: application/json" \
+            -d '{"borrowerName":"CI Borrower","segment":"SME","industry":"Healthcare","region":"Ontario","purpose":"Working capital","requestedAmount":600000,"annualRevenue":5000000,"annualCashflow":700000,"existingDebt":900000,"collateralValue":950000,"bureauScore":730,"utilization":0.35,"delinquencies12m":0,"monthsOnBook":48,"relationshipYears":5,"fraudRisk":0.04}' \
+            http://127.0.0.1:4006/api/v1/decisions/underwrite | grep -q "\"decision\""
+
+          status_code="$(curl -s -o /tmp/unauth.json -w "%{http_code}" \
+            -H "X-API-Key: wrong-key" \
+            -H "X-Risk-Role: admin" \
+            http://127.0.0.1:4006/api/v1/decisions/pipeline)"
+          test "$status_code" = "401"
+
+          curl -fsS http://127.0.0.1:3000/risk-dashboard/index.html | grep -q "Credit Studio | Banking Risk Platform"
+          curl -fsS http://127.0.0.1:3000/monitoring-dashboard/index.html | grep -q "Monitoring Deck | Banking Risk Platform"
