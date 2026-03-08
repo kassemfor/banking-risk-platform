@@ -114,6 +114,9 @@ All are numeric and required.
 | GET | `/api/v1/decisions/policy` | `underwriter`, `risk_manager`, `admin` | Credit policy envelope |
 | GET | `/api/v1/decisions/pipeline` | `underwriter`, `risk_manager`, `admin` | Underwriting queue summary |
 | POST | `/api/v1/decisions/underwrite` | `underwriter`, `risk_manager`, `admin` | Run underwriting decision |
+| GET | `/api/v1/agents/config` | `admin`, `underwriter`, `risk_manager`, `model_risk`, `executive`, `data_steward` | Agent runtime configuration and available tools |
+| GET | `/api/v1/agents/providers/health` | `admin`, `underwriter`, `risk_manager`, `model_risk`, `executive`, `data_steward` | Local LLM provider reachability (`ollama`, `lmstudio`, `llamacpp`) |
+| POST | `/api/v1/agents/copilot` | `admin`, `underwriter`, `risk_manager`, `model_risk`, `executive`, `data_steward` | Run agentic copilot turn with tool-calling against local LLM |
 
 `POST /api/v1/decisions/underwrite` request fields:
 
@@ -142,6 +145,22 @@ Successful response includes:
 - policy warnings/breaches
 - rationale (top model drivers)
 - scenario stress outlook
+
+`POST /api/v1/agents/copilot` request fields:
+
+- `prompt` (string, required)
+- `provider` (string, optional: `ollama`, `lmstudio`, `llamacpp`)
+- `model` (string, optional model override)
+- `application` (object, optional underwriting payload used by tools)
+
+`POST /api/v1/agents/copilot` success response includes:
+
+- `answer`
+- `provider`
+- `model`
+- `toolCalls`
+- `trace`
+- `usedFallback`
 
 ## 8. Monitoring Service (`4007`)
 
@@ -184,7 +203,13 @@ Successful response includes:
 | 422 | `invalid_application` | Underwrite payload failed validation |
 | 422 | `invalid_feature_payload` | Feature preview payload invalid |
 | 422 | `invalid_review_payload` | Governance review payload invalid |
+| 422 | `invalid_agent_prompt` | Copilot prompt missing/invalid |
+| 422 | `unsupported_llm_provider` | Unknown provider was requested |
+| 424 | `llm_provider_unreachable` | Local provider not reachable / timed out |
 | 429 | `rate_limited` | Per-IP request quota exceeded |
+| 500 | `agent_execution_failed` | Copilot runtime failed unexpectedly |
+| 500 | `llm_provider_check_failed` | Provider health probe failed |
+| 502 | `llm_response_invalid` | Provider returned invalid/non-parseable response |
 
 ## 12. Example Calls
 
@@ -232,4 +257,37 @@ curl -s \
   -H 'X-API-Key: demo-risk-key' \
   -H 'X-Risk-Role: model_risk' \
   http://127.0.0.1:4007/api/v1/monitoring/summary
+```
+
+Agentic copilot (Ollama example):
+
+```bash
+curl -s \
+  -H 'X-API-Key: demo-risk-key' \
+  -H 'X-Risk-Role: underwriter' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "provider":"ollama",
+    "model":"llama3.1:8b",
+    "prompt":"Assess this borrower and propose decision rationale plus mitigants.",
+    "application":{
+      "borrowerName":"Cedar Peak Diagnostics",
+      "segment":"SME",
+      "industry":"Healthcare",
+      "region":"Quebec",
+      "purpose":"Lab expansion",
+      "requestedAmount":680000,
+      "annualRevenue":5200000,
+      "annualCashflow":760000,
+      "existingDebt":940000,
+      "collateralValue":980000,
+      "bureauScore":736,
+      "utilization":0.31,
+      "delinquencies12m":0,
+      "monthsOnBook":58,
+      "relationshipYears":7,
+      "fraudRisk":0.03
+    }
+  }' \
+  http://127.0.0.1:4006/api/v1/agents/copilot
 ```

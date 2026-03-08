@@ -131,7 +131,32 @@ flowchart TB
   Top --> MonUI
 ```
 
-## 5. Notes
+## 5. Agentic Copilot Workflow (Local LLM)
+
+```mermaid
+sequenceDiagram
+  actor User as "Risk Operator"
+  participant UI as "Risk Dashboard Copilot Panel"
+  participant DE as "Decision Engine /agents/copilot"
+  participant AG as "Agent Runtime"
+  participant TOOL as "Risk-Domain Tools"
+  participant LLM as "Local LLM Provider (Ollama / LM Studio / llama.cpp)"
+
+  User->>UI: "Prompt + provider + model"
+  UI->>DE: "POST /api/v1/agents/copilot"
+  DE->>AG: "runRiskCopilotTurn()"
+  AG->>LLM: "Request action JSON"
+  LLM-->>AG: "tool_call or final"
+  AG->>TOOL: "Execute selected tool(s)"
+  TOOL-->>AG: "Tool result JSON"
+  AG->>LLM: "Continue with tool result"
+  LLM-->>AG: "final answer JSON"
+  AG-->>DE: "Answer + trace + toolCalls"
+  DE-->>UI: "Copilot response payload"
+  UI-->>User: "Memo + trace chips"
+```
+
+## 6. Notes
 
 - These diagrams represent the current implementation and API boundaries in this repository.
 - Security is enforced at API entry using role and API-key checks before service logic executes.

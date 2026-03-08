@@ -23,6 +23,13 @@ Optional for browser automation:
 - `npx` available in `PATH`
 - Playwright wrapper at `$CODEX_HOME/skills/playwright/scripts/playwright_cli.sh`
 
+Optional for local copilot:
+
+- one local LLM runtime:
+  - Ollama (`http://127.0.0.1:11434`)
+  - LM Studio local server (`http://127.0.0.1:1234`)
+  - llama.cpp server mode (`http://127.0.0.1:8080`)
+
 ## 3. Environment Variables
 
 Set before startup if you need non-default values:
@@ -30,6 +37,14 @@ Set before startup if you need non-default values:
 ```bash
 export RISK_PLATFORM_API_KEY=demo-risk-key
 export ALLOWED_ORIGINS=http://127.0.0.1:3000,http://localhost:3000,null
+export AGENTIC_DEFAULT_PROVIDER=ollama
+export OLLAMA_BASE_URL=http://127.0.0.1:11434
+export OLLAMA_MODEL=llama3.1:8b
+# or:
+# export LM_STUDIO_BASE_URL=http://127.0.0.1:1234
+# export LM_STUDIO_MODEL=<your-lmstudio-model-id>
+# export LLAMACPP_BASE_URL=http://127.0.0.1:8080
+# export LLAMACPP_MODEL=<your-llamacpp-model-id>
 ```
 
 Defaults are already embedded in code if unset.
@@ -141,6 +156,35 @@ curl -s \
   -H 'X-API-Key: demo-risk-key' \
   -H 'X-Risk-Role: model_risk' \
   http://127.0.0.1:4004/api/v1/validation/report
+```
+
+Agent config:
+
+```bash
+curl -s \
+  -H 'X-API-Key: demo-risk-key' \
+  -H 'X-Risk-Role: underwriter' \
+  http://127.0.0.1:4006/api/v1/agents/config
+```
+
+Provider health:
+
+```bash
+curl -s \
+  -H 'X-API-Key: demo-risk-key' \
+  -H 'X-Risk-Role: underwriter' \
+  http://127.0.0.1:4006/api/v1/agents/providers/health
+```
+
+Copilot execution (local LLM required):
+
+```bash
+curl -s \
+  -H 'X-API-Key: demo-risk-key' \
+  -H 'X-Risk-Role: underwriter' \
+  -H 'Content-Type: application/json' \
+  -d '{"provider":"ollama","prompt":"Assess borrower risk and suggest mitigants.","application":{"borrowerName":"Cedar Peak Diagnostics","segment":"SME","industry":"Healthcare","region":"Quebec","purpose":"Lab expansion","requestedAmount":680000,"annualRevenue":5200000,"annualCashflow":760000,"existingDebt":940000,"collateralValue":980000,"bureauScore":736,"utilization":0.31,"delinquencies12m":0,"monthsOnBook":58,"relationshipYears":7,"fraudRisk":0.03}}' \
+  http://127.0.0.1:4006/api/v1/agents/copilot
 ```
 
 ## 8. Browser Verification

@@ -121,6 +121,24 @@ The page now performs role-aware request gating:
 - unavailable widgets render clear restricted messages
 - no full-page failure when one data source is restricted
 
+### 4.4 Local Agentic Copilot
+
+Risk Dashboard includes a local-LLM copilot panel:
+
+- `Local provider`: `Ollama`, `LM Studio`, or `llama.cpp`
+- `Model`: optional override (uses server default if blank)
+- `Copilot prompt`: free-text request for risk analysis
+
+How to use:
+
+1. Ensure one local provider is running and reachable.
+2. Select provider/model.
+3. Click `Use borrower context` (optional) to prefill prompt with current form context.
+4. Click `Run copilot`.
+5. Review returned memo plus tool trace chips.
+
+The copilot executes tool-calling against live domain logic (underwriting, portfolio, monitoring, governance), then returns an operator-ready response.
+
 ## 5. Monitoring Dashboard Manual
 
 URL:
@@ -200,6 +218,11 @@ Symptom: underwriting fails with validation errors.
 
 - Cause: missing or out-of-range numeric inputs.
 - Action: correct form values and rerun.
+
+Symptom: copilot returns provider unreachable/timeout.
+
+- Cause: local LLM server not running or wrong base URL/model.
+- Action: start provider and verify `/api/v1/agents/providers/health` returns reachable.
 
 ## 8. Safety Notes
 

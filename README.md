@@ -5,6 +5,8 @@ This repository now contains a working vertical slice of an AI-driven credit ris
 - real underwriting logic with policy checks, pricing, covenants, expected loss, and stress scenarios
 - secured APIs with API-key auth, role checks, rate limiting, CORS controls, request IDs, and hardened headers
 - portfolio, monitoring, governance, training, validation, registry, ingestion, and feature-engineering services backed by shared domain logic
+- an agentic risk copilot API that performs tool-calling across underwriting, governance, monitoring, and portfolio functions
+- local LLM provider support for `ollama`, `lmstudio`, and `llama.cpp` server mode
 - richer dashboards that call the live services instead of rendering hard-coded placeholder numbers
 
 ## Structure
@@ -49,6 +51,8 @@ The shared domain layer lives under `backend/shared/`:
 - `platform-data.js`: seeded portfolio, origination, governance, and model data
 - `risk-domain.js`: underwriting, portfolio analytics, monitoring, and governance computations
 - `security.js`: shared API protection and response helpers
+- `local-llm.js`: provider adapters for Ollama / LM Studio / llama.cpp
+- `agentic-copilot.js`: agent loop with structured tool calling and fallback behavior
 
 ## Frontend
 
@@ -78,6 +82,22 @@ Shared middleware also adds:
 - 32 KB JSON payload limits
 - in-memory per-IP rate limiting
 - origin allow-list enforcement
+
+## Agentic Copilot + Local LLM
+
+Agent endpoints are exposed by `decision-engine-service`:
+
+- `GET /api/v1/agents/config`
+- `GET /api/v1/agents/providers/health`
+- `POST /api/v1/agents/copilot`
+
+Provider environment variables:
+
+- `AGENTIC_DEFAULT_PROVIDER` (`ollama`, `lmstudio`, or `llamacpp`)
+- `OLLAMA_BASE_URL`, `OLLAMA_MODEL`
+- `LM_STUDIO_BASE_URL`, `LM_STUDIO_MODEL`
+- `LLAMACPP_BASE_URL`, `LLAMACPP_MODEL`
+- `AGENTIC_LLM_TIMEOUT_MS`
 
 ## Getting Started
 
@@ -115,4 +135,4 @@ export ALLOWED_ORIGINS=http://127.0.0.1:3000,http://localhost:3000,null
 
 - The data layer is seeded and in-memory; there is no persistent database yet.
 - The scorecard model is defined in `ml-models/scorecard-model.js`.
-- Agents and infra remain scaffolding, but the platform is no longer just placeholder health endpoints and static KPI cards.
+- The legacy `agents/` folder remains scaffolding; the implemented agent runtime lives in `backend/shared/agentic-copilot.js` and is exposed through secured APIs.

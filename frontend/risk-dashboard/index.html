@@ -161,6 +161,7 @@
 
     input,
     select,
+    textarea,
     button {
       font: inherit;
       color: var(--ink);
@@ -173,7 +174,8 @@
     }
 
     input:focus,
-    select:focus {
+    select:focus,
+    textarea:focus {
       border-color: rgba(15, 106, 70, 0.45);
       box-shadow: 0 0 0 4px rgba(15, 106, 70, 0.08);
     }
@@ -460,6 +462,14 @@
       color: var(--danger);
     }
 
+    .copilot-output {
+      margin: 12px 0 0;
+      white-space: pre-wrap;
+      font-family: var(--mono);
+      font-size: 0.86rem;
+      line-height: 1.5;
+    }
+
     @keyframes rise {
       from {
         opacity: 0;
@@ -718,6 +728,42 @@
       </section>
     </section>
 
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <div class="eyebrow">Agentic copilot</div>
+          <h3 class="section-title">Local LLM risk assistant</h3>
+          <p class="section-copy">Runs a tool-using risk copilot against local providers: Ollama, LM Studio, or llama.cpp server mode.</p>
+        </div>
+        <div class="button-row">
+          <button class="secondary-btn" id="compose-copilot-prompt">Use borrower context</button>
+          <button id="run-copilot">Run copilot</button>
+        </div>
+      </div>
+      <div class="panel-grid">
+        <div class="form-field">
+          <label for="agent-provider">Local provider</label>
+          <select id="agent-provider">
+            <option value="ollama">Ollama</option>
+            <option value="lmstudio">LM Studio</option>
+            <option value="llamacpp">llama.cpp</option>
+          </select>
+        </div>
+        <div class="form-field">
+          <label for="agent-model">Model</label>
+          <input id="agent-model" type="text" placeholder="optional override (example: llama3.1:8b)">
+        </div>
+        <div class="form-field" style="grid-column: 1 / -1;">
+          <label for="agent-prompt">Copilot prompt</label>
+          <textarea id="agent-prompt" rows="4" placeholder="Write a credit-risk question or request..."></textarea>
+        </div>
+      </div>
+      <p class="status-line" id="agent-provider-status">Provider checks pending.</p>
+      <div id="agent-output" class="empty-state">
+        Run copilot to get an agent-generated risk memo with tool execution trace.
+      </div>
+    </section>
+
     <section class="two-up">
       <section class="panel">
         <div class="panel-header">
@@ -828,6 +874,10 @@
       apiKey: localStorage.getItem('risk-platform-api-key') || 'demo-risk-key',
       role: localStorage.getItem('risk-platform-role') || 'admin',
     };
+    const copilotState = {
+      provider: localStorage.getItem('risk-platform-agent-provider') || 'ollama',
+      model: localStorage.getItem('risk-platform-agent-model') || '',
+    };
 
     const ROLE_ACCESS = {
       portfolioOverview: ['risk_manager', 'executive', 'admin'],
@@ -840,6 +890,7 @@
       ingestionPipeline: ['data_steward', 'underwriter', 'admin'],
       underwrite: ['underwriter', 'risk_manager', 'admin'],
       governanceReviews: ['model_risk', 'underwriter', 'admin'],
+      agentCopilot: ['admin', 'underwriter', 'risk_manager', 'model_risk', 'executive', 'data_steward'],
     };
 
     const serviceStatus = {};
@@ -882,6 +933,20 @@
 
     function formatRate(value) {
       return `${(Number(value || 0) * 100).toFixed(2)}%`;
+    }
+
+    function escapeHtml(value) {
+      return String(value || '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#39;');
+    }
+
+    function defaultCopilotPrompt() {
+      const borrower = $('borrowerName').value.trim() || 'the current borrower';
+      return `Assess ${borrower} using underwriting and portfolio context. Return a recommendation with key risks, mitigants, and next actions.`;
     }
 
     function headers() {
@@ -958,6 +1023,13 @@
       authState.role = $('role').value;
       localStorage.setItem('risk-platform-api-key', authState.apiKey);
       localStorage.setItem('risk-platform-role', authState.role);
+    }
+
+    function updateCopilotStateFromInputs() {
+      copilotState.provider = $('agent-provider').value;
+      copilotState.model = $('agent-model').value.trim();
+      localStorage.setItem('risk-platform-agent-provider', copilotState.provider);
+      localStorage.setItem('risk-platform-agent-model', copilotState.model);
     }
 
     function fillForm(application) {
@@ -1172,6 +1244,85 @@
       $(targetId).innerHTML = `<div class="empty-state service-error">${message}</div>`;
     }
 
+    function renderCopilot(result) {
+      const toolChips = Array.isArray(result.toolCalls) && result.toolCalls.length > 0
+        ? result.toolCalls.map((entry) => `<span class="chip">${escapeHtml(entry.tool)}</span>`).join('')
+        : '<span class="chip">No tool calls</span>';
+      const traceCount = Array.isArray(result.trace) ? result.trace.length : 0;
+      const fallbackNote = result.usedFallback
+        ? '<span class="chip warn">Fallback mode</span>'
+        : '<span class="chip">Agent loop complete</span>';
+
+      $('agent-output').innerHTML = `
+        <div class="tiny-label">Provider ${escapeHtml(result.provider)} · model ${escapeHtml(result.model)}</div>
+        <pre class="copilot-output">${escapeHtml(result.answer || 'No answer returned.')}</pre>
+        <div class="chip-row">
+          ${toolChips}
+          <span class="chip">Trace steps ${traceCount}</span>
+          ${fallbackNote}
+        </div>
+      `;
+    }
+
+    async function refreshCopilotProviderHealth() {
+      updateAuthFromInputs();
+      try {
+        const status = await requestWithRole('agentCopilot', 'decision', '/api/v1/agents/providers/health');
+        const selectedProvider = $('agent-provider').value;
+        const selected = (status.providers || []).find((provider) => provider.provider === selectedProvider);
+        if (!selected) {
+          $('agent-provider-status').textContent = 'Provider status unavailable.';
+          return;
+        }
+        if (selected.reachable) {
+          const modelInfo = selected.discoveredModels && selected.discoveredModels.length > 0
+            ? `models: ${selected.discoveredModels.slice(0, 3).join(', ')}`
+            : 'reachable';
+          $('agent-provider-status').textContent = `${selected.provider} @ ${selected.baseUrl} is reachable (${modelInfo}).`;
+        } else {
+          $('agent-provider-status').textContent = `${selected.provider} @ ${selected.baseUrl} unreachable: ${selected.error}`;
+        }
+      } catch (error) {
+        $('agent-provider-status').textContent = `Provider check unavailable: ${error.message}`;
+      }
+    }
+
+    async function runCopilot() {
+      updateAuthFromInputs();
+      updateCopilotStateFromInputs();
+
+      const prompt = $('agent-prompt').value.trim();
+      if (!prompt) {
+        renderError('agent-output', 'Copilot prompt is required.');
+        return;
+      }
+
+      const runButton = $('run-copilot');
+      runButton.disabled = true;
+      runButton.textContent = 'Running...';
+      $('agent-output').innerHTML = '<div class="empty-state">Running local copilot...</div>';
+
+      try {
+        const result = await requestWithRole('agentCopilot', 'decision', '/api/v1/agents/copilot', {
+          method: 'POST',
+          body: JSON.stringify({
+            prompt,
+            provider: copilotState.provider,
+            model: copilotState.model || undefined,
+            application: getFormPayload(),
+          }),
+        });
+        renderCopilot(result);
+      } catch (error) {
+        renderError('agent-output', error.message);
+      } finally {
+        runButton.disabled = false;
+        runButton.textContent = 'Run copilot';
+      }
+
+      renderServiceStatus();
+    }
+
     async function refreshDashboard() {
       updateAuthFromInputs();
       const [
@@ -1245,6 +1396,7 @@
       }
 
       renderServiceStatus();
+      await refreshCopilotProviderHealth();
     }
 
     async function runDecision() {
@@ -1268,8 +1420,11 @@
 
     $('api-key').value = authState.apiKey;
     $('role').value = authState.role;
+    $('agent-provider').value = copilotState.provider;
+    $('agent-model').value = copilotState.model;
     populateSampleSelector();
     fillForm(SAMPLE_FALLBACK[0]);
+    $('agent-prompt').value = defaultCopilotPrompt();
 
     $('sample').addEventListener('change', (event) => {
       fillForm(pipelineSamples[Number(event.target.value)] || pipelineSamples[0]);
@@ -1278,6 +1433,15 @@
       fillForm(pipelineSamples[Number($('sample').value)] || pipelineSamples[0]);
     });
     $('run-decision').addEventListener('click', runDecision);
+    $('compose-copilot-prompt').addEventListener('click', () => {
+      $('agent-prompt').value = defaultCopilotPrompt();
+    });
+    $('run-copilot').addEventListener('click', runCopilot);
+    $('agent-provider').addEventListener('change', async () => {
+      updateCopilotStateFromInputs();
+      await refreshCopilotProviderHealth();
+    });
+    $('agent-model').addEventListener('change', updateCopilotStateFromInputs);
     $('refresh-data').addEventListener('click', refreshDashboard);
     $('api-key').addEventListener('change', refreshDashboard);
     $('role').addEventListener('change', refreshDashboard);
